@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import { config } from './config.js';
 import { pool } from './db.js';
+import { initDatabase } from './dbInit.js';
 import { connectRedis, disconnectRedis } from './redis.js';
 import authRoutes from './routes/auth.js';
 import matchRoutes from './routes/matches.js';
@@ -18,6 +19,15 @@ app.use(
   })
 );
 app.use(express.json({ limit: '256kb' }));
+
+// Root info endpoint (useful for platform probes)
+app.get('/', (_req, res) => {
+  res.json({
+    service: 'Krikbuzz Live API',
+    status: 'ok',
+    health: '/api/health',
+  });
+});
 
 // Health check
 app.get('/api/health', (_req, res) => {
@@ -47,11 +57,15 @@ async function bootstrap() {
   await pool.query('SELECT 1');
   console.log('[db] Connected to PostgreSQL');
 
+  // Auto-apply schema & idempotent demo seed if DB is fresh
+  await initDatabase();
+  console.log('[db] Schema & seed data verified');
+
   await connectRedis();
   const wss = await attachWebSocketServer(server);
 
-  server.listen(config.port, () => {
-    console.log(`[server] Krikbuzz Live listening on http://localhost:${config.port}`);
+  server.listen(config.port, '0.0.0.0', () => {
+    console.log(`[server] Krikbuzz Live listening on http://0.0.0.0:${config.port}`);
     startSimulator();
   });
 

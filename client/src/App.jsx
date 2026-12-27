@@ -80,13 +80,11 @@ export default function App() {
   }, []);
 
   // Load real match list from GET /api/matches
-  useEffect(() => {
-    let active = true;
+  const fetchMatches = useCallback(() => {
     setMatchesLoading(true);
-    api
+    return api
       .getMatches()
       .then((res) => {
-        if (!active) return;
         const list = Array.isArray(res?.matches) ? res.matches : [];
         setMatches(list);
         setMatchesError(null);
@@ -95,15 +93,15 @@ export default function App() {
         }
       })
       .catch((err) => {
-        if (!active) return;
         setMatchesError(err.message || 'Unable to load matches');
       })
       .finally(() => {
-        if (active) setMatchesLoading(false);
+        setMatchesLoading(false);
       });
-    return () => {
-      active = false;
-    };
+  }, [selectedMatchId]);
+
+  useEffect(() => {
+    void fetchMatches();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load chat history whenever the selected match changes
@@ -283,6 +281,7 @@ export default function App() {
               onSelectMatch={setSelectedMatchId}
               loading={matchesLoading}
               error={matchesError}
+              onRetry={fetchMatches}
             />
 
             {/* Main hero scorecard */}

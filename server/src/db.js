@@ -3,11 +3,26 @@ import { config } from './config.js';
 
 const { Pool } = pg;
 
+function shouldUseSsl(connectionString) {
+  if (process.env.DATABASE_SSL === 'true') return true;
+  if (process.env.DATABASE_SSL === 'false') return false;
+  if (!connectionString) return false;
+  return (
+    connectionString.includes('sslmode=require') ||
+    connectionString.includes('.render.com') ||
+    connectionString.includes('.neon.tech') ||
+    connectionString.includes('.supabase.co')
+  );
+}
+
+const useSsl = shouldUseSsl(config.databaseUrl);
+
 export const pool = new Pool({
   connectionString: config.databaseUrl,
   max: 20,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 5000,
+  connectionTimeoutMillis: 8000,
+  ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
 });
 
 pool.on('error', (err) => {

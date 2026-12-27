@@ -18,11 +18,20 @@ async function request(path, { method = 'GET', body, token } = {}) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    const target = API_BASE || window.location.origin;
+    throw new ApiError(
+      `Cannot reach backend API at ${target} (server may be deploying, sleeping, or blocked by CORS).`,
+      0
+    );
+  }
 
   let data = null;
   try {

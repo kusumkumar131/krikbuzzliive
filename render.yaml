@@ -1,0 +1,57 @@
+services:
+  - type: web
+    name: krikbuzzliive
+    runtime: node
+    rootDir: server
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: krikbuzz-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: krikbuzz-redis
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGIN
+        value: https://krikbuzzliive-1.onrender.com
+      - key: SIMULATOR_ENABLED
+        value: "true"
+      - key: SIMULATOR_MATCH_ID
+        value: demo
+      - key: SIMULATOR_INTERVAL_MS
+        value: "3000"
+      - key: GEMINI_API_KEY
+        sync: false
+
+  - type: keyvalue
+    name: krikbuzz-redis
+    plan: free
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: []
+
+  - type: web
+    name: krikbuzzliive-1
+    runtime: static
+    rootDir: client
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_URL
+        value: https://krikbuzzliive.onrender.com
+      - key: VITE_WS_URL
+        value: wss://krikbuzzliive.onrender.com
+
+databases:
+  - name: krikbuzz-db
+    plan: free
+    databaseName: krikbuzz
+    user: krikbuzz

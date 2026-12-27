@@ -10,6 +10,7 @@ export function MatchSelectorStrip({
   onSelectMatch,
   loading,
   error,
+  onRetry,
 }) {
   if (loading && matches.length === 0) {
     return (
@@ -21,8 +22,20 @@ export function MatchSelectorStrip({
 
   if (error && matches.length === 0) {
     return (
-      <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-        Unable to load match list: {error}
+      <div
+        role="alert"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300"
+      >
+        <span>Unable to load match list: {error}</span>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="rounded border border-red-400/40 bg-red-500/15 px-2.5 py-1 text-[11px] font-semibold text-red-200 transition hover:bg-red-500/25"
+          >
+            Retry
+          </button>
+        )}
       </div>
     );
   }
