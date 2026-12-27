@@ -1,25 +1,30 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, Target, MessageSquare, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from './api';
 import { useMatchSocket } from './hooks/useMatchSocket';
 import { computeLiveSummary } from './utils/cricket';
+import { Header } from './components/Header';
+import { MatchSelectorStrip, MatchesDirectory } from './components/MatchSelector';
 import { Scoreboard } from './components/Scoreboard';
+import { MatchCentre } from './components/MatchCentre';
+import { AIInsightsPanel, AIInsightsPage } from './components/AIInsightsPanel';
+import { OverForecastPanel } from './components/OverForecastPanel';
+import { MatchAnalyst } from './components/MatchAnalyst';
 import { AuthModal } from './components/AuthModal';
-import { FeedTab } from './components/FeedTab';
-import { PredictTab } from './components/PredictTab';
-import { ChatTab } from './components/ChatTab';
-import { AskTab } from './components/AskTab';
 
 const DEFAULT_MATCH_ID = 'demo';
 const TOKEN_KEY = 'krikbuzz_token';
 const USER_KEY = 'krikbuzz_user';
+const THEME_KEY = 'krikbuzz_theme';
+const STALE_THRESHOLD_MS = 12000;
 
-const TABS = [
-  { id: 'feed', label: 'Feed', icon: Activity },
-  { id: 'predict', label: 'Predict', icon: Target },
-  { id: 'chat', label: 'Chat', icon: MessageSquare },
-  { id: 'ask', label: 'Ask AI', icon: Sparkles },
-];
+function loadStoredTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    return saved === 'light' || saved === 'dark' ? saved : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
 
 function loadStoredUser() {
   try {
@@ -31,42 +36,103 @@ function loadStoredUser() {
 }
 
 export default function App() {
-  const [matchId] = useState(DEFAULT_MATCH_ID);
-  const [match, setMatch] = useState(null);
-  const [activeTab, setActiveTab] = useState('feed');
+  const [activeView, setActiveView] = useState('dashboard'); // 'dashboard' | 'matches' | 'insights'
+  const [theme, setTheme] = useState(loadStoredTheme);
+  const [matches, setMatches] = useState([]);
+  const [matchesLoading, setMatchesLoading] = useState(true);
+  const [matchesError, setMatchesError] = useState(null);
+  const [selectedMatchId, setSelectedMatchId] = useState(DEFAULT_MATCH_ID);
+
   const [authOpen, setAuthOpen] = useState(false);
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) || '');
   const [user, setUser] = useState(loadStoredUser);
   const [chatMessages, setChatMessages] = useState([]);
   const [leaderboardSignal, setLeaderboardSignal] = useState(0);
   const [simulating, setSimulating] = useState(false);
-  const [banner, setBanner] = useState(null);
-  const tabRefs = useRef([]);
+  const [notice, setNotice] = useState(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
-  // Load match metadata & initial chat history
+  // Apply light/dark class on <html>, persist preference, and sync browser theme-color
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {}
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#0B1220' : '#F1F5F9');
+    }
+  }, [theme]);
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
+
+  // Tick every 5s so stale-data detection updates accurately
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 5000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Load real match list from GET /api/matches
   useEffect(() => {
     let active = true;
+    setMatchesLoading(true);
     api
       .getMatches()
       .then((res) => {
         if (!active) return;
-        const found = (res?.matches || []).find((m) => m.id === matchId);
-        if (found) setMatch(found);
+        const list = Array.isArray(res?.matches) ? res.matches : [];
+        setMatches(list);
+        setMatchesError(null);
+        if (list.length > 0 && !list.some((m) => m.id === selectedMatchId)) {
+          setSelectedMatchId(list[0].id);
+        }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!active) return;
+        setMatchesError(err.message || 'Unable to load matches');
+      })
+      .finally(() => {
+        if (active) setMatchesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Load chat history whenever the selected match changes
+  useEffect(() => {
+    let active = true;
+    setChatMessages([]);
     api
-      .getChatHistory(matchId)
+      .getChatHistory(selectedMatchId)
       .then((res) => {
         if (!active) return;
         setChatMessages(Array.isArray(res?.messages) ? res.messages : []);
       })
       .catch(() => {});
-
     return () => {
       active = false;
     };
-  }, [matchId]);
+  }, [selectedMatchId]);
+
+  const currentMatch = useMemo(
+    () => matches.find((m) => m.id === selectedMatchId) || null,
+    [matches, selectedMatchId]
+  );
+
+  const showNotice = useCallback((text, ms = 4500) => {
+    setNotice(text);
+    setTimeout(() => {
+      setNotice((prev) => (prev === text ? null : prev));
+    }, ms);
+  }, []);
 
   const handleChatMessage = useCallback((msg) => {
     if (!msg) return;
@@ -76,33 +142,55 @@ export default function App() {
     });
   }, []);
 
-  const handleLeaderboardUpdate = useCallback((info) => {
-    setLeaderboardSignal((n) => n + 1);
-    if (info && typeof info.over_num === 'number') {
-      setBanner(
-        `Over ${info.over_num + 1} complete: ${info.total_runs} runs (${info.actual_bucket}) — predictions scored!`
-      );
-      setTimeout(() => setBanner(null), 5000);
+  const handleLeaderboardUpdate = useCallback(
+    (info) => {
+      setLeaderboardSignal((n) => n + 1);
+      if (info && typeof info.over_num === 'number') {
+        showNotice(
+          `Over ${info.over_num + 1} complete: ${info.total_runs} runs (${info.actual_bucket}) — estimates scored.`,
+          5000
+        );
+      }
+    },
+    [showNotice]
+  );
+
+  const handleInningsComplete = useCallback(
+    (info) => {
+      setLeaderboardSignal((n) => n + 1);
+      if (info?.next_innings) {
+        showNotice(
+          `Innings ${info.completed_innings} complete. Innings ${info.next_innings} begins on the next delivery.`,
+          6000
+        );
+      }
+    },
+    [showNotice]
+  );
+
+  const { balls, status, loading, error, lastUpdatedAt } = useMatchSocket(
+    selectedMatchId,
+    {
+      onChatMessage: handleChatMessage,
+      onLeaderboardUpdate: handleLeaderboardUpdate,
+      onInningsComplete: handleInningsComplete,
     }
-  }, []);
+  );
 
-  const handleInningsComplete = useCallback((info) => {
-    setLeaderboardSignal((n) => n + 1);
-    if (info?.next_innings) {
-      setBanner(
-        `Innings ${info.completed_innings} complete! Starting Innings ${info.next_innings} on the next delivery.`
-      );
-      setTimeout(() => setBanner(null), 6000);
+  const summary = useMemo(
+    () => computeLiveSummary(currentMatch, balls),
+    [currentMatch, balls]
+  );
+
+  // Stale-data indicator: live match with offline/reconnecting status OR >12s since last update
+  const isStale = useMemo(() => {
+    if (!currentMatch || String(currentMatch.status).toLowerCase() !== 'live') {
+      return false;
     }
-  }, []);
-
-  const { balls, status, loading, error } = useMatchSocket(matchId, {
-    onChatMessage: handleChatMessage,
-    onLeaderboardUpdate: handleLeaderboardUpdate,
-    onInningsComplete: handleInningsComplete,
-  });
-
-  const summary = useMemo(() => computeLiveSummary(match, balls), [match, balls]);
+    if (status === 'offline' || status === 'reconnecting') return true;
+    if (lastUpdatedAt && nowMs - lastUpdatedAt > STALE_THRESHOLD_MS) return true;
+    return false;
+  }, [currentMatch, status, lastUpdatedAt, nowMs]);
 
   const handleAuthSuccess = ({ token: newToken, user: newUser }) => {
     setToken(newToken);
@@ -122,36 +210,27 @@ export default function App() {
     if (!token || simulating) return;
     setSimulating(true);
     try {
-      await api.simulateBall(matchId, token);
+      await api.simulateBall(selectedMatchId, token);
     } catch (err) {
-      setBanner(err.message || 'Unable to trigger next ball');
-      setTimeout(() => setBanner(null), 4000);
+      showNotice(err.message || 'Unable to trigger next ball');
     } finally {
       setSimulating(false);
     }
   };
 
-  // Accessible keyboard arrow navigation for tabs
-  const handleTabKeyDown = (e, index) => {
-    let nextIndex = null;
-    if (e.key === 'ArrowRight') nextIndex = (index + 1) % TABS.length;
-    else if (e.key === 'ArrowLeft') nextIndex = (index - 1 + TABS.length) % TABS.length;
-    else if (e.key === 'Home') nextIndex = 0;
-    else if (e.key === 'End') nextIndex = TABS.length - 1;
-
-    if (nextIndex !== null) {
-      e.preventDefault();
-      setActiveTab(TABS[nextIndex].id);
-      tabRefs.current[nextIndex]?.focus();
-    }
+  const handleOpenMatchFromDirectory = (matchId) => {
+    setSelectedMatchId(matchId);
+    setActiveView('dashboard');
   };
 
   return (
-    <div className="min-h-screen bg-pitch-950 text-slate-100 flex flex-col">
-      <Scoreboard
-        match={match}
-        summary={summary}
+    <div className="min-h-screen bg-navy-950 text-slate-50 flex flex-col">
+      <Header
+        activeView={activeView}
+        onNavigate={setActiveView}
         status={status}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
         user={user}
         onOpenAuth={() => setAuthOpen(true)}
         onLogout={handleLogout}
@@ -159,122 +238,115 @@ export default function App() {
         simulating={simulating}
       />
 
-      {/* Desktop/Tablet top tab bar */}
-      <nav
-        className="hidden sm:block border-b border-pitch-800 bg-pitch-950/90"
-        aria-label="Match centre sections"
-      >
-        <div
-          className="mx-auto flex max-w-3xl gap-1 px-4"
-          role="tablist"
-          aria-orientation="horizontal"
-        >
-          {TABS.map((tab, idx) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                ref={(el) => {
-                  tabRefs.current[idx] = el;
-                }}
-                type="button"
-                role="tab"
-                id={`tab-${tab.id}`}
-                aria-selected={active}
-                aria-controls={`panel-${tab.id}`}
-                tabIndex={active ? 0 : -1}
-                onClick={() => setActiveTab(tab.id)}
-                onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${
-                  active
-                    ? 'border-turf-400 text-turf-400'
-                    : 'border-transparent text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Icon className="h-4 w-4" aria-hidden="true" />
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
-
-      {/* Main Content */}
-      <main className="mx-auto w-full max-w-3xl flex-1 px-4 pt-4 pb-24 sm:pb-10">
-        {banner && (
+      <main className="mx-auto w-full max-w-[1360px] flex-1 px-4 py-4 sm:px-6 sm:py-5">
+        {notice && (
           <div
             role="status"
             aria-live="polite"
-            className="mb-3 rounded-xl border border-turf-500/40 bg-turf-500/15 px-3.5 py-2 text-xs font-medium text-emerald-200"
+            className="mb-4 rounded-lg border border-teal-400/35 bg-teal-400/10 px-4 py-2.5 text-xs font-medium text-teal-200"
           >
-            {banner}
+            {notice}
           </div>
         )}
 
-        <div
-          role="tabpanel"
-          id={`panel-${activeTab}`}
-          aria-labelledby={`tab-${activeTab}`}
-        >
-          {activeTab === 'feed' && (
-            <FeedTab balls={balls} loading={loading} error={error} />
-          )}
-          {activeTab === 'predict' && (
-            <PredictTab
-              matchId={matchId}
+        {activeView === 'matches' && (
+          <MatchesDirectory
+            matches={matches}
+            selectedMatchId={selectedMatchId}
+            onOpenMatch={handleOpenMatchFromDirectory}
+            loading={matchesLoading}
+            error={matchesError}
+          />
+        )}
+
+        {activeView === 'insights' && (
+          <AIInsightsPage
+            summary={summary}
+            lastUpdatedAt={lastUpdatedAt}
+            analystSlot={
+              <MatchAnalyst
+                matchId={selectedMatchId}
+                match={currentMatch}
+                summary={summary}
+                expanded
+              />
+            }
+          />
+        )}
+
+        {activeView === 'dashboard' && (
+          <div className="space-y-4">
+            {/* Compact match selector strip */}
+            <MatchSelectorStrip
+              matches={matches}
+              selectedMatchId={selectedMatchId}
+              onSelectMatch={setSelectedMatchId}
+              loading={matchesLoading}
+              error={matchesError}
+            />
+
+            {/* Main hero scorecard */}
+            <Scoreboard
+              match={currentMatch}
               summary={summary}
-              user={user}
-              token={token}
-              leaderboardSignal={leaderboardSignal}
-              onOpenAuth={() => setAuthOpen(true)}
+              status={status}
+              lastUpdatedAt={lastUpdatedAt}
+              isStale={isStale}
+              loading={loading}
             />
-          )}
-          {activeTab === 'chat' && (
-            <ChatTab
-              matchId={matchId}
-              messages={chatMessages}
-              user={user}
-              token={token}
-              onOpenAuth={() => setAuthOpen(true)}
-            />
-          )}
-          {activeTab === 'ask' && <AskTab matchId={matchId} />}
-        </div>
+
+            {/* Balanced two-column layout on desktop; natural priority stack on mobile */}
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-start">
+              {/* Primary focus: Match Centre */}
+              <div className="order-2 lg:order-1 lg:col-span-8 min-w-0">
+                <MatchCentre
+                  match={currentMatch}
+                  matchId={selectedMatchId}
+                  balls={balls}
+                  summary={summary}
+                  loading={loading}
+                  error={error}
+                  chatMessages={chatMessages}
+                  user={user}
+                  token={token}
+                  onOpenAuth={() => setAuthOpen(true)}
+                />
+              </div>
+
+              {/* Intelligence Rail: AI Insights + Over Forecast + Integrated Match Analyst */}
+              <aside
+                className="order-1 lg:order-2 lg:col-span-4 space-y-4 min-w-0 lg:sticky lg:top-[76px]"
+                aria-label="AI insights, predictions, and analyst tools"
+              >
+                <AIInsightsPanel
+                  summary={summary}
+                  lastUpdatedAt={lastUpdatedAt}
+                />
+                <OverForecastPanel
+                  matchId={selectedMatchId}
+                  summary={summary}
+                  user={user}
+                  token={token}
+                  leaderboardSignal={leaderboardSignal}
+                  onOpenAuth={() => setAuthOpen(true)}
+                />
+                <MatchAnalyst
+                  matchId={selectedMatchId}
+                  match={currentMatch}
+                  summary={summary}
+                />
+              </aside>
+            </div>
+          </div>
+        )}
       </main>
 
-      {/* Mobile bottom tab bar */}
-      <nav
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-pitch-700/80 bg-pitch-900/95 backdrop-blur-md sm:hidden"
-        aria-label="Mobile match centre navigation"
-      >
-        <div
-          className="grid grid-cols-4 pb-[env(safe-area-inset-bottom)]"
-          role="tablist"
-          aria-orientation="horizontal"
-        >
-          {TABS.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                aria-controls={`panel-${tab.id}`}
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-semibold transition ${
-                  active ? 'text-turf-400' : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Icon className="h-5 w-5" aria-hidden="true" />
-                {tab.label}
-              </button>
-            );
-          })}
+      <footer className="border-t border-navy-800 py-4 text-center text-[11px] text-slate-500">
+        <div className="mx-auto max-w-[1360px] px-4 sm:px-6 flex flex-wrap items-center justify-between gap-2">
+          <span>Krikbuzz Live · Sports Intelligence &amp; Analysis (not a betting platform)</span>
+          <span>All predictions are statistical estimates, not guaranteed outcomes.</span>
         </div>
-      </nav>
+      </footer>
 
       <AuthModal
         isOpen={authOpen}

@@ -2,25 +2,137 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Light mode semantic tokens (crisp daylight sports analytics palette) */
+:root {
+  color-scheme: light;
+  --color-navy-950: 241 245 249; /* #F1F5F9 canvas */
+  --color-navy-900: 255 255 255; /* #FFFFFF card surface */
+  --color-navy-850: 248 250 252; /* #F8FAFC inset surface */
+  --color-navy-800: 226 232 240; /* #E2E8F0 elevated / divider */
+  --color-navy-700: 203 213 225; /* #CBD5E1 subtle border */
+  --color-navy-600: 148 163 184; /* #94A3B8 stronger border */
+
+  --color-teal-200: 17 94 89;    /* #115E59 */
+  --color-teal-300: 15 118 110;  /* #0F766E */
+  --color-teal-400: 13 148 136;  /* #0D9488 */
+  --color-teal-500: 15 118 110;  /* #0F766E */
+  --color-teal-600: 17 94 89;    /* #115E59 */
+
+  --prob-stripe-a: #E2E8F0;
+  --prob-stripe-b: #CBD5E1;
+  --scrollbar-thumb: #CBD5E1;
+  --scrollbar-thumb-hover: #94A3B8;
+  --focus-ring: #0F766E;
+}
+
+/* Dark mode semantic tokens (dark navy #0B1220 foundation) */
+.dark {
+  color-scheme: dark;
+  --color-navy-950: 11 18 32;    /* #0B1220 canvas */
+  --color-navy-900: 16 26 43;    /* #101A2B card surface */
+  --color-navy-850: 19 31 51;    /* #131F33 inset surface */
+  --color-navy-800: 23 36 58;    /* #17243A elevated / divider */
+  --color-navy-700: 34 50 76;    /* #22324C subtle border */
+  --color-navy-600: 46 67 102;   /* #2E4366 stronger border */
+
+  --color-teal-200: 153 246 228; /* #99F6E4 */
+  --color-teal-300: 94 234 212;  /* #5EEAD4 */
+  --color-teal-400: 45 212 191;  /* #2DD4BF */
+  --color-teal-500: 20 184 166;  /* #14B8A6 */
+  --color-teal-600: 13 148 136;  /* #0D9488 */
+
+  --prob-stripe-a: #17243A;
+  --prob-stripe-b: #1D2D47;
+  --scrollbar-thumb: #22324C;
+  --scrollbar-thumb-hover: #2E4366;
+  --focus-ring: #2DD4BF;
+}
+
 @layer base {
   html,
   body {
-    background-color: #070b0f;
-    color: #f1f5f9;
+    background-color: rgb(var(--color-navy-950));
+    color: #0F172A;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    overflow-x: hidden;
+    transition: background-color 160ms ease, color 160ms ease;
+  }
+
+  .dark body {
+    color: #F8FAFC;
   }
 
   :focus-visible {
-    outline: 2px solid #34d399;
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
+}
+
+/* Light-mode accessible text & surface refinements */
+html:not(.dark) .text-white {
+  color: #0F172A;
+}
+html:not(.dark) .text-slate-50,
+html:not(.dark) .text-slate-100 {
+  color: #0F172A;
+}
+html:not(.dark) .text-slate-200 {
+  color: #1E293B;
+}
+html:not(.dark) .text-slate-300 {
+  color: #334155;
+}
+html:not(.dark) .text-slate-400 {
+  color: #475569;
+}
+html:not(.dark) .text-slate-500 {
+  color: #64748B;
+}
+html:not(.dark) .placeholder-slate-500::placeholder {
+  color: #64748B;
+}
+html:not(.dark) .hover\:text-white:hover,
+html:not(.dark) .hover\:text-slate-100:hover,
+html:not(.dark) .hover\:text-slate-200:hover {
+  color: #0F172A;
+}
+html:not(.dark) .text-sky-300 {
+  color: #0369A1;
+}
+html:not(.dark) .text-amber-200 {
+  color: #92400E;
+}
+html:not(.dark) .text-amber-300 {
+  color: #B45309;
+}
+html:not(.dark) .text-red-300 {
+  color: #B91C1C;
+}
+html:not(.dark) .text-red-400 {
+  color: #DC2626;
+}
+html:not(.dark) .bg-teal-400.text-navy-950 {
+  color: #FFFFFF;
+}
+html:not(.dark) .bg-black\/70 {
+  background-color: rgba(15, 23, 42, 0.45);
+}
+
+.prob-unavailable-track {
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--prob-stripe-a),
+    var(--prob-stripe-a) 6px,
+    var(--prob-stripe-b) 6px,
+    var(--prob-stripe-b) 12px
+  );
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle custom scrollbar */
+/* Restrained editorial scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -29,17 +141,25 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #1e2a36;
+  background: var(--scrollbar-thumb);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #2b3b4b;
+  background: var(--scrollbar-thumb-hover);
 }
 
-@keyframes slideInTop {
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes fadeInSlide {
   from {
     opacity: 0;
-    transform: translateY(-6px);
+    transform: translateY(-4px);
   }
   to {
     opacity: 1;
@@ -48,5 +168,5 @@
 }
 
 .animate-ball-in {
-  animation: slideInTop 220ms ease-out;
+  animation: fadeInSlide 180ms ease-out;
 }

@@ -15,7 +15,7 @@ function buildWsUrl(matchId, since) {
  * - Reconnects automatically with exponential backoff using since=<lastSeqRef.current>
  * - Deduplicates incoming balls strictly by monotonically increasing `seq`
  * - Merges async AI commentary updates into existing ball cards by `seq`
- * - Dispatches real-time chat and leaderboard events via refs to avoid socket churn
+ * - Tracks exact lastUpdatedAt timestamp for stale-data detection
  */
 export function useMatchSocket(
   matchId,
@@ -25,6 +25,7 @@ export function useMatchSocket(
   const [status, setStatus] = useState('reconnecting'); // 'live' | 'reconnecting' | 'offline'
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
 
   const lastSeqRef = useRef(0);
   const seenSeqsRef = useRef(new Set());
@@ -51,10 +52,11 @@ export function useMatchSocket(
       lastSeqRef.current = incoming.seq;
     }
 
+    setLastUpdatedAt(incoming.created_at ? new Date(incoming.created_at).getTime() : Date.now());
+
     setBalls((prev) => {
       if (prev.some((b) => b.seq === incoming.seq)) return prev;
       const next = [...prev, incoming];
-      // Keep strictly sorted by seq ascending even under unexpected ordering
       if (next.length > 1 && next[next.length - 2].seq > incoming.seq) {
         next.sort((a, b) => a.seq - b.seq);
       }
@@ -64,6 +66,7 @@ export function useMatchSocket(
 
   const applyCommentary = useCallback((seq, commentary) => {
     if (typeof seq !== 'number' || !commentary) return;
+    setLastUpdatedAt(Date.now());
     setBalls((prev) => {
       const idx = prev.findIndex((b) => b.seq === seq);
       if (idx === -1) return prev;
@@ -89,6 +92,7 @@ export function useMatchSocket(
     setLoading(true);
     setError(null);
     setStatus('reconnecting');
+    setLastUpdatedAt(null);
 
     const scheduleReconnect = () => {
       if (unmounted) return;
@@ -144,6 +148,7 @@ export function useMatchSocket(
           ) {
             lastSeqRef.current = payload.lastReplayedSeq;
           }
+          setLastUpdatedAt((prev) => prev || Date.now());
         } else if (payload.type === 'chat') {
           callbacksRef.current.onChatMessage?.(payload.message);
         } else if (payload.type === 'leaderboard') {
@@ -166,8 +171,6 @@ export function useMatchSocket(
       };
     };
 
-    // Perform an initial REST catch-up in case WS takes a moment on slow networks,
-    // then open the resilient WS starting from lastSeqRef.current
     api
       .getBalls(matchId, 0)
       .then((res) => {
@@ -177,6 +180,12 @@ export function useMatchSocket(
           mergeBall(b);
         }
         setLoading(false);
+        if (initial.length > 0) {
+          const latest = initial[initial.length - 1];
+          setLastUpdatedAt(
+            latest.created_at ? new Date(latest.created_at).getTime() : Date.now()
+          );
+        }
       })
       .catch((err) => {
         if (unmounted) return;
@@ -189,7 +198,10 @@ export function useMatchSocket(
     return () => {
       unmounted = true;
       if (reconnectTimer) clearTimeout(reconnectTimer);
-      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      if (
+        ws &&
+        (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)
+      ) {
         ws.close();
       }
     };
@@ -200,6 +212,7 @@ export function useMatchSocket(
     status,
     loading,
     error,
+    lastUpdatedAt,
     lastSeqRef,
   };
 }

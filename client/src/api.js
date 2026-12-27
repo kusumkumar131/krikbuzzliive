@@ -48,6 +48,8 @@ export const api = {
   getMatches: () => request('/api/matches'),
   getBalls: (matchId, since = 0) =>
     request(`/api/matches/${encodeURIComponent(matchId)}/balls?since=${since}`),
+  getSnapshot: (matchId) =>
+    request(`/api/matches/${encodeURIComponent(matchId)}/snapshot`),
   getLeaderboard: (matchId) =>
     request(`/api/matches/${encodeURIComponent(matchId)}/leaderboard`),
   getChatHistory: (matchId) =>
